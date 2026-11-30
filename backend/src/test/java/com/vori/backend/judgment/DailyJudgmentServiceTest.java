@@ -27,6 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -384,10 +385,28 @@ class DailyJudgmentServiceTest {
                 .signalInitial(Signal.RED).signalFinal(Signal.RED).spentAt(date.atStartOfDay()).build();
         when(expenses.findByUserIdAndSpentAtBetweenOrderBySpentAtDesc(1L, date.atStartOfDay(), date.plusDays(1).atStartOfDay()))
                 .thenReturn(List.of(big));
-        when(expenses.findByUserIdAndSpentAtBetween(any(), any(), any())).thenReturn(List.of(big));
+        when(expenses.findByUserIdAndSpentAtBetween(any(), any(), any())).thenReturn(monthSoFar(date, big));
         when(inquiries.findPendingByDate(eq(1L), any(), any(), any()))
                 .thenReturn(List.of(AiInquiry.pending(50L, 1L, "회식", 100_000)));
         return big;
+    }
+
+    /**
+     * 이번 달 지출 = 오늘 지출 + 지난 날들에 하루 몫(3만원)씩 쓴 것.
+     * 서비스는 남은 월 예산을 남은 날로 다시 나눠 그날 봉투를 정한다. 지난 날 지출 없이 월 예산만 두면
+     * 월말로 갈수록 봉투가 커져(30일 달의 26일이면 18만원) 10만원 지출이 예산 안으로 들어가고,
+     * 「예산을 넘긴 그룹」을 전제로 한 테스트가 날짜에 따라 깨진다(30일 달이면 22일부터).
+     * 지난 날을 하루 몫씩 채우면 어느 날 돌려도 그날 봉투와 하루 기본 예산이 둘 다 3만원이다.
+     */
+    private List<Expense> monthSoFar(LocalDate date, Expense... today) {
+        List<Expense> rows = new ArrayList<>(List.of(today));
+        int earlierDays = date.getDayOfMonth() - 1;
+        if (earlierDays > 0) {
+            rows.add(Expense.builder().userId(1L).statType(StatType.ENERGY).amount(30_000 * earlierDays)
+                    .signalInitial(Signal.GREEN).signalFinal(Signal.GREEN)
+                    .spentAt(date.withDayOfMonth(1).atStartOfDay()).build());
+        }
+        return rows;
     }
 
     private static final long SAVED_ID = 99L;
@@ -489,7 +508,7 @@ class DailyJudgmentServiceTest {
                 .signalInitial(Signal.GREEN).signalFinal(Signal.GREEN).spentAt(date.atStartOfDay()).build();
         when(expenses.findByUserIdAndSpentAtBetweenOrderBySpentAtDesc(1L, date.atStartOfDay(), date.plusDays(1).atStartOfDay()))
                 .thenReturn(List.of(big, coffee));
-        when(expenses.findByUserIdAndSpentAtBetween(any(), any(), any())).thenReturn(List.of(big, coffee));
+        when(expenses.findByUserIdAndSpentAtBetween(any(), any(), any())).thenReturn(monthSoFar(date, big, coffee));
         when(users.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
         rememberSavedJudgment(date);
 

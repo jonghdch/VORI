@@ -19,8 +19,20 @@ import static org.mockito.Mockito.when;
 class GachaServiceTest {
 
     private static final int TRIALS = 100_000;
-    /** 허용 오차(퍼센트포인트). 10만 회에서 1%p 는 30σ 이상이라 정상 변동으로는 절대 안 넘는다. */
-    private static final double TOLERANCE_PP = 0.5;
+    /**
+     * 허용 오차는 등급마다 표본 비율의 표준편차(σ)의 몇 배로 잡는다.
+     * 예전엔 모든 등급에 0.5%p 를 줬는데, 10만 회에서 확률 50% 등급의 σ 는 약 0.16%p 라 0.5%p 는 3σ 남짓이었다.
+     * 검사가 스무 개쯤이라 실행 몇십 번에 한 번은 정상 변동으로도 실패했다(11/30 PR #148 CI).
+     * 6σ 면 한 번 실행에서 우연히 넘을 확률이 10억분의 1 수준이고, 1% 등급은 허용 오차가 약 0.19%p 라
+     * 「그 등급이 아예 안 나오는」 버그는 그대로 잡는다.
+     */
+    private static final double SIGMAS = 6.0;
+
+    /** 확률 pct(%) 인 등급을 TRIALS 번 뽑았을 때 나온 비율의 허용 오차(%p). */
+    private static double tolerancePp(double pct) {
+        double p = pct / 100.0;
+        return SIGMAS * Math.sqrt(p * (1 - p) / TRIALS) * 100.0;
+    }
 
     private GachaService serviceWithAllTiers() {
         PetSpeciesRepository repo = mock(PetSpeciesRepository.class);
@@ -67,7 +79,7 @@ class GachaServiceTest {
                 double actualPct = counts.getOrDefault(tier, 0) * 100.0 / TRIALS;
                 assertThat(actualPct)
                         .as("%s 의 %s 등급 비율", grade, tier)
-                        .isCloseTo(expectedPct, org.assertj.core.data.Offset.offset(TOLERANCE_PP));
+                        .isCloseTo(expectedPct, org.assertj.core.data.Offset.offset(tolerancePp(expectedPct)));
             });
         }
     }
@@ -99,7 +111,7 @@ class GachaServiceTest {
             double actualPct = counts.getOrDefault(variant, 0) * 100.0 / TRIALS;
             assertThat(actualPct)
                     .as("변종 %s 비율", variant)
-                    .isCloseTo(pct, org.assertj.core.data.Offset.offset(TOLERANCE_PP));
+                    .isCloseTo(pct, org.assertj.core.data.Offset.offset(tolerancePp(pct)));
         });
     }
 
